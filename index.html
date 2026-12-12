@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -131,6 +131,12 @@ input[type=range]::-moz-range-thumb{width:22px;height:22px;border-radius:50%;bac
 #gate h1{margin:0;font-size:32px}
 #gate p{color:var(--muted);max-width:520px;margin:0}
 @media (max-width:640px){ #masterMeter{width:70px} .thead .name{width:110px} }
+/* no double-tap / pinch zoom anywhere (iPad Safari) */
+html,body{touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+button,a,label,.btn,.cell,.pad,.lbl,.seg button,nav button,.bigrec,#audioChip,select,input[type=checkbox],canvas{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+button,a,label,.btn,.cell,.pad,.lbl,.seg button,nav button,.bigrec,#audioChip,select,canvas{touch-action:manipulation}
+.kb,.kb *,.cell,.pad,.lane,.ov,.zw{touch-action:none}
+input[type=text],input[type=number],input:not([type]),textarea,select,[contenteditable]{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
 </style>
 </head>
 <body>
@@ -603,6 +609,41 @@ function drawWave(cv, b, opt) {
     const y0 = (1 - mx) * H / 2, y1 = (1 - mn) * H / 2; g.fillRect(x, y0, 1, Math.max(1, y1 - y0));
   }
 }
+
+/* ========== iPad: stop double-tap and pinch zoom ========== */
+(function () {
+  const opts = { passive: false };
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach(ev => {
+    document.addEventListener(ev, e => { e.preventDefault(); }, opts);
+    window.addEventListener(ev, e => { e.preventDefault(); }, opts);
+  });
+  document.addEventListener('dblclick', e => {
+    const t = e.target;
+    if (t && t.closest && t.closest('input,textarea,select,[contenteditable]')) return;
+    e.preventDefault();
+  }, opts);
+  // A second touchend within 300 ms is what iOS turns into a double-tap zoom.
+  // Cancelling that touchend also cancels the click it would produce, so only do it
+  // where nothing depends on click: the controls the app drives itself with pointer
+  // events (piano keys, waveforms, lanes, canvases) and non-interactive areas.
+  // Buttons, step pads, DJ pads and Tap BPM keep every click, so fast repeats work.
+  // Notes on the piano start on pointerdown, so cancelling touchend never delays them.
+  const POINTER_DRIVEN = '.kb,.lane,.ov,.zw,canvas';
+  const CLICKABLE = 'button,a,label,input,select,textarea,summary,[contenteditable],[onclick],[role=button]';
+  let lastEnd = 0, lastX = 0, lastY = 0;
+  document.addEventListener('touchend', e => {
+    const now = performance.now();
+    const t = e.changedTouches && e.changedTouches[0];
+    const x = t ? t.clientX : 0, y = t ? t.clientY : 0;
+    const quick = now - lastEnd <= 300 && Math.hypot(x - lastX, y - lastY) < 60;
+    const multi = e.touches && e.touches.length > 0; // another finger still down: a chord, not a double tap
+    lastEnd = now; lastX = x; lastY = y;
+    if (!quick || multi || !e.cancelable) return;
+    const el = e.target;
+    if (!el || !el.closest) return;
+    if (el.closest(POINTER_DRIVEN) || !el.closest(CLICKABLE)) e.preventDefault();
+  }, Object.assign({ capture: true }, opts));
+})();
 /* ========== FX chain (shared by live playback and offline export) ========== */
 const defaultFx = () => ({ hpOn: false, hp: 80, low: 0, mid: 0, high: 0, compOn: false, thr: -24, ratio: 4, makeup: 0, revMix: 0, revSize: 2, dlyMix: 0, dlyTime: 0.3, dlyFb: 0.35 });
 function makeFxChain(c, fx) {
